@@ -40,18 +40,39 @@ export interface WebSocketEndpoint {
 
   /**
    * Authorizes each connection before the connection is accepted, eg. by validating a cookie or token.
-   * @details when it returns `false` or throws an error the connection is rejected, the authorization must complete within 10 seconds
+   * @details when it returns `false`, throws an error, or the promise is rejected, the connection is rejected
+   * @details the authorization must complete within 10 seconds
    * @param req the HTTP upgrade request
    * @returns `true` when the connection is allowed, or `false` otherwise
+   * @details
+   * ```js
+   * const socket = websocket({
+   *   ...
+   *   authorize: req => {
+   *     // Perform authorization logic here, e.g., check cookies or headers
+   *     return true;
+   *   }
+   *   ...
+   * });
+   * ```
    */
   authorize?: (req: IncomingMessage) => boolean | Promise<boolean>;
 
   /**
-   * Invoked for each accepted connection.
-   * @details errors thrown (or promises rejected) in this function close the connection, errors thrown later on in listeners added to
-   * the WebSocket are not caught and have to be handled by the listener itself
+   * Invoked for each accepted client connection.
+   * @details errors thrown or promises rejected in this function close the connection
    * @param ws the connected WebSocket
    * @param req the HTTP upgrade request
+   * @details
+   * ```js
+   * const socket = websocket({
+   *   ...
+   *   onConnection: (ws, req) => {
+   *     // Client authorized and upgrade succeeded
+   *   }
+   *   ...
+   * });
+   * ```
    */
   onConnection: (ws: WebSocket, req: IncomingMessage) => void;
 
@@ -73,15 +94,19 @@ export interface WebSocketEndpoint {
  * import { websocket } from 'glidelite/backend';
  *
  * // Construct the WebSocket endpoint
- * export default websocket({
+ * const socket = websocket({
  *   path: '/echo',
- *   onConnection: (ws) => {
+ *   onConnection: (ws, req) => {
  *     console.log('Client connected');
+ *     ws.on('error', console.error);
  *     ws.on('message', (data, isBinary) => {
  *       ws.send(data, { binary: isBinary });
  *     });
  *   }
  * });
+ *
+ * // Export the WebSocket endpoint
+ * export default socket;
  * ```
  */
 export function websocket(endpoint: WebSocketEndpoint): WebSocketEndpoint {

@@ -11,6 +11,8 @@ const socket = websocket({
   onConnection: (ws, _req) => {
     log.echo.info('Client connected');
 
+    ws.on('error', log.echo.error);
+
     ws.on('message', (data, isBinary) => {
       ws.send(data, { binary: isBinary });
     });

@@ -32,12 +32,12 @@
  * ```js
  * // Open a WebSocket and listen for messages
  * const ws = websocket('/echo');
- * ws.addEventListener('open', () => {
+ * ws.onopen = () => {
  *   ws.send(JSON.stringify({ hello: 'world' }));
- * });
- * ws.addEventListener('message', event => {
+ * };
+ * ws.onmessage = event => {
  *   console.log(event.data);
- * });
+ * };
  * ```
  */
 export function websocket(path: string, protocols?: string | string[]): WebSocket {
