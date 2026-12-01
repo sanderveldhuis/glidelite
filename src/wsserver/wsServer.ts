@@ -31,6 +31,7 @@ import {
 } from 'node:http';
 import { type Duplex } from 'node:stream';
 import {
+  type ServerOptions,
   WebSocket,
   WebSocketServer
 } from 'ws';
@@ -62,7 +63,7 @@ export class WsServer {
   _endpoints: Map<string, WsEndpoint> = new Map<string, WsEndpoint>();
   _connections: Map<WebSocket, boolean> = new Map<WebSocket, boolean>();
   _pingTimer: NodeJS.Timeout | undefined;
-  _closing: Promise<void> | undefined;
+  _closing = false;
 
   /**
    * Starts the WebSocket Server.
@@ -102,13 +103,15 @@ export class WsServer {
     // Stop pinging
     clearInterval(this._pingTimer);
 
-    // Stop open endpoint connections
-    const server = this._server;
-    void this._closeConnections().then(() => {
-      // Stop the WebSocket server
-      server.close(() => {
-        console.log(`${String(Date.now())}:INF:websocketserver:Stopped`);
-      });
+    // Gracefully close all endpoint connections, connections not closed within the close timeout are terminated by `ws`
+    this._closing = true;
+    for (const ws of this._connections.keys()) {
+      ws.close(1001, 'Going Away');
+    }
+
+    // Stop the WebSocket server, the callback is called when all connections are closed
+    this._server.close(() => {
+      console.log(`${String(Date.now())}:INF:websocketserver:Stopped`);
     });
   }
 
@@ -119,7 +122,14 @@ export class WsServer {
   _createWebSocketEndpoints(endpoints: WebSocketEndpoint[]): void {
     for (const endpoint of endpoints) {
       // No compression to prevent compression bombs and compression side channel attacks
-      const server = new WebSocketServer({ noServer: true, maxPayload: endpoint.maxPayloadBytes ?? WEBSOCKET_MAX_PAYLOAD_BYTES, perMessageDeflate: false });
+      // The `closeTimeout` option is supported by `ws` but not yet by `@types/ws`
+      const options: ServerOptions & { closeTimeout: number; } = {
+        noServer: true,
+        maxPayload: endpoint.maxPayloadBytes ?? WEBSOCKET_MAX_PAYLOAD_BYTES,
+        perMessageDeflate: false,
+        closeTimeout: CLOSE_TIMEOUT_MS
+      };
+      const server = new WebSocketServer(options);
       server.on('error', (err: unknown) => {
         this._handleError(err);
       });
@@ -156,7 +166,7 @@ export class WsServer {
       }
 
       // Prevent new connections if the server is closing
-      if (this._closing !== undefined) {
+      if (this._closing) {
         this._rejectUpgrade(socket, 503);
         return;
       }
@@ -195,7 +205,7 @@ export class WsServer {
       }
 
       // Prevent new connections if the server is closing because the handshake might take some time
-      if (this._closing !== undefined) { // eslint-disable-line @typescript-eslint/no-unnecessary-condition
+      if (this._closing) { // eslint-disable-line @typescript-eslint/no-unnecessary-condition
         this._rejectUpgrade(socket, 503);
         return;
       }
@@ -263,41 +273,6 @@ export class WsServer {
       this._handleError(err);
       ws.close(1011, 'Internal Error');
     }
-  }
-
-  /**
-   * Closes all endpoint connections.
-   * @returns a `Promise` which resolves when all connections are closed
-   */
-  _closeConnections(): Promise<void> {
-    this._closing ??= new Promise<void>(resolve => {
-      // Create a list of endpoint connections
-      const connections = [...this._connections.keys()];
-      let remaining = connections.length;
-      if (remaining === 0) {
-        resolve();
-        return;
-      }
-
-      // Force close all remaining connections after a timeout
-      const timer = setTimeout(() => {
-        for (const ws of connections) {
-          ws.terminate();
-        }
-      }, CLOSE_TIMEOUT_MS);
-
-      // Gracefully close all endpoint connections
-      for (const ws of connections) {
-        ws.once('close', () => {
-          if (--remaining === 0) {
-            clearTimeout(timer);
-            resolve();
-          }
-        });
-        ws.close(1001, 'Going Away');
-      }
-    });
-    return this._closing;
   }
 
   /**
