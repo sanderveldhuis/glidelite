@@ -93,7 +93,7 @@
     "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "^5.1.2",
     "cpx2": "^9.1.1",
-    "dprint": "^0.65.0",
+    "dprint": "^0.67.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
     "knip": "^6.56.0",
